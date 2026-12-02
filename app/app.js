@@ -1,8 +1,6 @@
 (() => {
 'use strict';
 const ORIGIN = location.origin, CLIENT = ORIGIN + '/', REDIRECT = ORIGIN + location.pathname;
-const MARK = { js: Math.round(performance.now()) };  // Startzeiten (ms seit Seitenaufruf) für die Messwerte im Menü
-const mark = k => { if (!(k in MARK)) MARK[k] = Math.round(performance.now()); };
 const LS = 'ahome_tokens';
 /* Icon-Adressen versionieren: HA liefert /local/ mit 31 Tagen Cache aus, und index.html bleibt bewusst fest.
    Ohne neue Adresse nähme iOS beim „Zum Home-Bildschirm“ womöglich das alte Icon aus dem Cache. Bei Icon-Wechsel hochzählen. */
@@ -65,19 +63,9 @@ function banner(show) {
   if (!show) { clearTimeout(bannerTimer); bannerTimer = null; if (b) b.remove(); return; }
   if (!b && !bannerTimer) bannerTimer = setTimeout(() => { bannerTimer = null; document.body.appendChild(el('div', 'banner', 'Keine Verbindung zu Home Assistant')); }, 4000);
 }
-// Schnellstart: Zustände der im Layout vorkommenden Entitäten zwischenspeichern, damit die Kacheln beim
-// nächsten Öffnen sofort erscheinen (werden nach dem Verbinden gleich aktualisiert)
-const STATE_LS = 'ahome_states';
-function saveStateCache() {
-  try {
-    const ids = new Set(JSON.stringify(fullLayout).match(/\b[a-z_]+\.[a-z0-9_]+\b/g) || []);
-    const sub = {}; ids.forEach(i => { if (states[i]) sub[i] = states[i]; });
-    localStorage.setItem(STATE_LS, JSON.stringify(sub));
-  } catch (e) { /* Speicher voll o. ä.: dann eben ohne Schnellstart */ }
-}
 async function loadStates() {
   const list = await send({ type: 'get_states' });
-  states = {}; list.forEach(s => states[s.entity_id] = s); mark('states'); firstLoadDone(); schedule(); loadPrefs(); saveStateCache();
+  states = {}; list.forEach(s => states[s.entity_id] = s); firstLoadDone(); schedule(); loadPrefs();
   if (rendered) loadAccess().then(ch => { if (ch && !editing) renderKeep(); });
 }
 async function connect() {
@@ -90,7 +78,7 @@ async function connect() {
     if (m.type === 'auth_required') sock.send(JSON.stringify({ type: 'auth', access_token: tok }));
     else if (m.type === 'auth_invalid') { localStorage.removeItem(LS); startLogin(); }
     else if (m.type === 'auth_ok') {
-      mark('auth'); pending.clear(); nextId = 1; banner(false);
+      pending.clear(); nextId = 1; banner(false);
       send({ type: 'subscribe_events', event_type: 'state_changed' }).catch(() => {});
       loadStates();
       clearInterval(pingTimer);
@@ -1059,20 +1047,13 @@ function placeAtAnchor(box, anchor) {
   Object.assign(box.style, { left: left + 'px', top: top + 'px', right: 'auto', width: w + 'px', transformOrigin: `${origin} ${cx - left < w / 2 ? 'left' : 'right'}` });
 }
 const openRooms = () => openMenu('Räume', [['home', 'Zuhause', () => location.hash = '#/'], ...layout.rooms.map(r => [r.icon, r.name, () => location.hash = '#/room/' + r.id])]);
-/* Ladezeiten der Startdateien (ms seit Seitenaufruf): Start→Ende je Datei, plus Verbindungsaufbau der Seite */
-function loadDetail() {
-  const r = n => Math.round(n), nav = performance.getEntriesByType('navigation')[0];
-  const f = re => { const e = performance.getEntriesByType('resource').find(e => re.test(e.name)); return e ? `${r(e.startTime)}→${r(e.responseEnd)}` : '–'; };
-  const n = nav ? `Seite DNS ${r(nav.domainLookupEnd - nav.domainLookupStart)}, Verbindung ${r(nav.connectEnd - nav.connectStart)}, Antwort ${r(nav.responseStart)}→${r(nav.responseEnd)}` : '';
-  return `${n}\nversion.json ${f(/version\.json/)}, style.css ${f(/style\.css/)}, icons.js ${f(/icons\.js/)}, app.js ${f(/app\.js/)}`;
-}
 /* Bildschirm-Messwerte (für Darstellungsfehler der Home-Bildschirm-App auf iPad/iPhone) */
 function diagText() {
   const probe = el('div'); probe.style.cssText = 'position:absolute;visibility:hidden;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)';
   document.body.appendChild(probe); const ps = getComputedStyle(probe); const st = parseFloat(ps.paddingTop), sb = parseFloat(ps.paddingBottom); probe.remove();
   const v = (document.querySelector('link[rel=stylesheet]')?.href.match(/v=([^&]+)/) || [])[1] || '?';
   const sa = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  return `Version ${v} · ${sa ? 'App' : 'Browser'}\nFenster ${innerWidth}×${innerHeight}, Bildschirm ${screen.width}×${screen.height}\nSeite ${document.documentElement.clientHeight}, Scroll ab ${Math.round(scroller.getBoundingClientRect().top)}\nSicher oben ${st}, unten ${sb}\n${loadDetail()}\nStart ms: CSS ${Math.round((performance.getEntriesByType('resource').find(e => /style\.css/.test(e.name)) || {}).responseEnd) || '–'}, App ${MARK.js}, Verbunden ${MARK.auth ?? '–'}, Zustände ${MARK.states ?? '–'}, Gezeichnet ${MARK.render ?? '–'}${MARK.render < (MARK.auth ?? 1e9) ? ' (Schnellstart)' : ''}`;
+  return `Version ${v} · ${sa ? 'App' : 'Browser'}\nFenster ${innerWidth}×${innerHeight}, Bildschirm ${screen.width}×${screen.height}\nSeite ${document.documentElement.clientHeight}, Scroll ab ${Math.round(scroller.getBoundingClientRect().top)}\nSicher oben ${st}, unten ${sb}`;
 }
 const openMore = () => openMenu('Zuhause', [['refresh', 'Neu laden', () => location.reload()], ...(me && me.is_admin ? [['account-child-outline', 'Benutzer-Zugriff', () => location.hash = '#/access']] : []), ...(Object.keys(prefs).length ? [['restore', 'Eigene Ansicht zurücksetzen', resetPrefs]] : []), ['logout', 'Abmelden', () => { localStorage.removeItem(LS); location.reload(); }], ['help-circle', diagText(), () => {}, 'diag']]);
 
@@ -1240,7 +1221,7 @@ function render() {
   if (((kind === 'energy' || kind === 'charge') && !tabAllowed(kind)) || (kind === 'access' && !(me && me.is_admin))) { location.hash = '#/'; return; }
   if (kind === 'access') accessPage(); else if (kind === 'room') roomPage(id); else if (kind === 'cat') catPage(id); else if (kind === 'energy') energyPage(); else if (kind === 'charge') chargePage(); else if (kind === 'rooms') roomsPage(); else homePage();
   document.body.classList.toggle('is-editing', editing);
-  scroller.scrollTop = 0; rendered = true; mark('render'); schedule();
+  scroller.scrollTop = 0; rendered = true; schedule();
 }
 window.addEventListener('hashchange', render);
 
@@ -1249,15 +1230,9 @@ window.addEventListener('hashchange', render);
   try { await handleCallback(); } catch (e) { console.error(e); localStorage.removeItem(LS); history.replaceState(null, '', location.pathname); }
   fullLayout = await (await fetch('layout.json?' + Date.now())).json();
   buildLayout();
-  if (window.__DEMO) { states = window.__DEMO.states; firstLoadDone(); } else {
-    // Schnellstart: mit dem zuletzt bekannten Stand sofort zeichnen, solange die Verbindung noch aufgebaut wird
-    try {
-      const c = JSON.parse(localStorage.getItem(ACCESS_LS)), s = JSON.parse(localStorage.getItem(STATE_LS));
-      if (c && c.me && s) { me = c.me; access = c.access; states = s; buildLayout(); render(); }
-    } catch (e) { /* kein Zwischenspeicher */ }
-    connect();
-  }
+  if (window.__DEMO) { states = window.__DEMO.states; firstLoadDone(); } else connect();
   await firstLoad;
-  if (!rendered) { await loadAccess(); render(); }
+  await loadAccess();
+  render();
 })();
 })();
