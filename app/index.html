@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<!-- Dateien liegen in HA unter /local/apple-home/; ein Reverse-Proxy kann / auf diese Datei umschreiben -->
+<base href="/local/apple-home/">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Zuhause">
+<meta name="theme-color" content="#1d3a7e">
+<meta name="color-scheme" content="light dark">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Zuhause</title>
+<style>html{background:#1f3566}@media (prefers-color-scheme:dark){html{background:#13214a}}</style>
+</head>
+<body>
+<div id="bg"></div>
+<div id="scroller"><div id="app"></div></div>
+<div id="overlay"></div>
+<script>
+/* index.html bleibt unverändert (HA cacht /local/ 31 Tage); die aktuelle Version kommt immer frisch aus version.json */
+(async () => {
+  let v = Date.now();
+  try { v = (await (await fetch('version.json?t=' + Date.now(), { cache: 'no-store' })).json()).v; } catch (e) {}
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'style.css?v=' + v;
+  await new Promise(r => { css.onload = css.onerror = r; document.head.appendChild(css); });
+  for (const f of ['icons.js', 'app.js']) await new Promise((r, j) => {
+    const s = document.createElement('script'); s.src = f + '?v=' + v; s.onload = r; s.onerror = j; document.body.appendChild(s);
+  });
+})();
+</script>
+</body>
+</html>

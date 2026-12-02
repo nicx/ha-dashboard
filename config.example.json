@@ -1,0 +1,56 @@
+{
+ "ha_url": "http://localhost:8123",
+ "token_file": "~/.ha_token",
+ "www_dir": "~/Library/HomeAssistant/config/www/apple-home",
+ "mdi_dir": "~/Library/HomeAssistant/venv/lib/python3.14/site-packages/hass_frontend/static/mdi",
+ "title": "Zuhause",
+ "rooms": {
+  "wohnzimmer": [
+   "sofa",
+   "Wohnzimmer"
+  ],
+  "kuche": [
+   "stove",
+   "Küche"
+  ],
+  "kinderzimmer": [
+   "teddy-bear",
+   "Kinderzimmer"
+  ],
+  "garage": [
+   "garage-variant",
+   "Garage"
+  ]
+ },
+ "favorites": [
+  "lock.haustuer",
+  "light.wohnzimmer_decke"
+ ],
+ "persons": [
+  "person.alice",
+  "person.bob"
+ ],
+ "outdoor": "sensor.aussen_temperatur",
+ "weather": "weather.home",
+ "names": {
+  "lock.haustuer": "Haustür"
+ },
+ "noise": "dishwasher|lecksensor",
+ "temp_re": "temperatur$",
+ "hum_re": "luftfeuchtigkeit$",
+ "switch_re": "steckdose|heizung",
+ "media_re": "apple_tv|homepod",
+ "forecast": {
+  "today": "sensor.energy_production_today",
+  "tomorrow": "sensor.energy_production_tomorrow"
+ },
+ "loadpoints": [
+  {
+   "id": "garage",
+   "name": "Garage"
+  }
+ ],
+ "include": [
+  "switch.wohnzimmer_weihnachtsbaum"
+ ]
+}

@@ -1,0 +1,10 @@
+# Hausspezifisch / erzeugt – nicht veröffentlichen
+config.json
+app/layout.json
+app/icons.js
+app/version.json
+.demo/
+.claude/
+.history-private.bundle
+__pycache__/
+.DS_Store
