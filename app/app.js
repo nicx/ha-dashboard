@@ -1047,15 +1047,7 @@ function placeAtAnchor(box, anchor) {
   Object.assign(box.style, { left: left + 'px', top: top + 'px', right: 'auto', width: w + 'px', transformOrigin: `${origin} ${cx - left < w / 2 ? 'left' : 'right'}` });
 }
 const openRooms = () => openMenu('Räume', [['home', 'Zuhause', () => location.hash = '#/'], ...layout.rooms.map(r => [r.icon, r.name, () => location.hash = '#/room/' + r.id])]);
-/* Bildschirm-Messwerte (für Darstellungsfehler der Home-Bildschirm-App auf iPad/iPhone) */
-function diagText() {
-  const probe = el('div'); probe.style.cssText = 'position:absolute;visibility:hidden;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)';
-  document.body.appendChild(probe); const ps = getComputedStyle(probe); const st = parseFloat(ps.paddingTop), sb = parseFloat(ps.paddingBottom); probe.remove();
-  const v = (document.querySelector('link[rel=stylesheet]')?.href.match(/v=([^&]+)/) || [])[1] || '?';
-  const sa = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  return `Version ${v} · ${sa ? 'App' : 'Browser'}\nFenster ${innerWidth}×${innerHeight}, Bildschirm ${screen.width}×${screen.height}\nSeite ${document.documentElement.clientHeight}, Scroll ab ${Math.round(scroller.getBoundingClientRect().top)}\nSicher oben ${st}, unten ${sb}`;
-}
-const openMore = () => openMenu('Zuhause', [['refresh', 'Neu laden', () => location.reload()], ...(me && me.is_admin ? [['account-child-outline', 'Benutzer-Zugriff', () => location.hash = '#/access']] : []), ...(Object.keys(prefs).length ? [['restore', 'Eigene Ansicht zurücksetzen', resetPrefs]] : []), ['logout', 'Abmelden', () => { localStorage.removeItem(LS); location.reload(); }], ['help-circle', diagText(), () => {}, 'diag']]);
+const openMore = () => openMenu('Zuhause', [['refresh', 'Neu laden', () => location.reload()], ...(me && me.is_admin ? [['account-child-outline', 'Benutzer-Zugriff', () => location.hash = '#/access']] : []), ...(Object.keys(prefs).length ? [['restore', 'Eigene Ansicht zurücksetzen', resetPrefs]] : []), ['logout', 'Abmelden', () => { localStorage.removeItem(LS); location.reload(); }]]);
 
 /* ---------- Kachel-Menü (lange drücken) ---------- */
 function openTileMenu(it, anchor) {
