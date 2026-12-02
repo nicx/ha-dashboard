@@ -63,9 +63,19 @@ function banner(show) {
   if (!show) { clearTimeout(bannerTimer); bannerTimer = null; if (b) b.remove(); return; }
   if (!b && !bannerTimer) bannerTimer = setTimeout(() => { bannerTimer = null; document.body.appendChild(el('div', 'banner', 'Keine Verbindung zu Home Assistant')); }, 4000);
 }
+// Schnellstart: Zustände der im Layout vorkommenden Entitäten zwischenspeichern, damit die Kacheln beim
+// nächsten Öffnen sofort erscheinen (werden nach dem Verbinden gleich aktualisiert)
+const STATE_LS = 'ahome_states';
+function saveStateCache() {
+  try {
+    const ids = new Set(JSON.stringify(fullLayout).match(/\b[a-z_]+\.[a-z0-9_]+\b/g) || []);
+    const sub = {}; ids.forEach(i => { if (states[i]) sub[i] = states[i]; });
+    localStorage.setItem(STATE_LS, JSON.stringify(sub));
+  } catch (e) { /* Speicher voll o. ä.: dann eben ohne Schnellstart */ }
+}
 async function loadStates() {
   const list = await send({ type: 'get_states' });
-  states = {}; list.forEach(s => states[s.entity_id] = s); firstLoadDone(); schedule(); loadPrefs();
+  states = {}; list.forEach(s => states[s.entity_id] = s); firstLoadDone(); schedule(); loadPrefs(); saveStateCache();
   if (rendered) loadAccess().then(ch => { if (ch && !editing) renderKeep(); });
 }
 async function connect() {
@@ -1230,9 +1240,15 @@ window.addEventListener('hashchange', render);
   try { await handleCallback(); } catch (e) { console.error(e); localStorage.removeItem(LS); history.replaceState(null, '', location.pathname); }
   fullLayout = await (await fetch('layout.json?' + Date.now())).json();
   buildLayout();
-  if (window.__DEMO) { states = window.__DEMO.states; firstLoadDone(); } else connect();
+  if (window.__DEMO) { states = window.__DEMO.states; firstLoadDone(); } else {
+    // Schnellstart: mit dem zuletzt bekannten Stand sofort zeichnen, solange die Verbindung noch aufgebaut wird
+    try {
+      const c = JSON.parse(localStorage.getItem(ACCESS_LS)), s = JSON.parse(localStorage.getItem(STATE_LS));
+      if (c && c.me && s) { me = c.me; access = c.access; states = s; buildLayout(); render(); }
+    } catch (e) { /* kein Zwischenspeicher */ }
+    connect();
+  }
   await firstLoad;
-  await loadAccess();
-  render();
+  if (!rendered) { await loadAccess(); render(); }
 })();
 })();
