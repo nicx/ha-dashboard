@@ -1,6 +1,8 @@
 (() => {
 'use strict';
 const ORIGIN = location.origin, CLIENT = ORIGIN + '/', REDIRECT = ORIGIN + location.pathname;
+const MARK = { js: Math.round(performance.now()) };  // Startzeiten (ms seit Seitenaufruf) für die Messwerte im Menü
+const mark = k => { if (!(k in MARK)) MARK[k] = Math.round(performance.now()); };
 const LS = 'ahome_tokens';
 /* Icon-Adressen versionieren: HA liefert /local/ mit 31 Tagen Cache aus, und index.html bleibt bewusst fest.
    Ohne neue Adresse nähme iOS beim „Zum Home-Bildschirm“ womöglich das alte Icon aus dem Cache. Bei Icon-Wechsel hochzählen. */
@@ -75,7 +77,7 @@ function saveStateCache() {
 }
 async function loadStates() {
   const list = await send({ type: 'get_states' });
-  states = {}; list.forEach(s => states[s.entity_id] = s); firstLoadDone(); schedule(); loadPrefs(); saveStateCache();
+  states = {}; list.forEach(s => states[s.entity_id] = s); mark('states'); firstLoadDone(); schedule(); loadPrefs(); saveStateCache();
   if (rendered) loadAccess().then(ch => { if (ch && !editing) renderKeep(); });
 }
 async function connect() {
@@ -88,7 +90,7 @@ async function connect() {
     if (m.type === 'auth_required') sock.send(JSON.stringify({ type: 'auth', access_token: tok }));
     else if (m.type === 'auth_invalid') { localStorage.removeItem(LS); startLogin(); }
     else if (m.type === 'auth_ok') {
-      pending.clear(); nextId = 1; banner(false);
+      mark('auth'); pending.clear(); nextId = 1; banner(false);
       send({ type: 'subscribe_events', event_type: 'state_changed' }).catch(() => {});
       loadStates();
       clearInterval(pingTimer);
@@ -1063,7 +1065,7 @@ function diagText() {
   document.body.appendChild(probe); const ps = getComputedStyle(probe); const st = parseFloat(ps.paddingTop), sb = parseFloat(ps.paddingBottom); probe.remove();
   const v = (document.querySelector('link[rel=stylesheet]')?.href.match(/v=([^&]+)/) || [])[1] || '?';
   const sa = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  return `Version ${v} · ${sa ? 'App' : 'Browser'}\nFenster ${innerWidth}×${innerHeight}, Bildschirm ${screen.width}×${screen.height}\nSeite ${document.documentElement.clientHeight}, Scroll ab ${Math.round(scroller.getBoundingClientRect().top)}\nSicher oben ${st}, unten ${sb}`;
+  return `Version ${v} · ${sa ? 'App' : 'Browser'}\nFenster ${innerWidth}×${innerHeight}, Bildschirm ${screen.width}×${screen.height}\nSeite ${document.documentElement.clientHeight}, Scroll ab ${Math.round(scroller.getBoundingClientRect().top)}\nSicher oben ${st}, unten ${sb}\nStart ms: CSS ${Math.round((performance.getEntriesByType('resource').find(e => /style\.css/.test(e.name)) || {}).responseEnd) || '–'}, App ${MARK.js}, Verbunden ${MARK.auth ?? '–'}, Zustände ${MARK.states ?? '–'}, Gezeichnet ${MARK.render ?? '–'}${MARK.render < (MARK.auth ?? 1e9) ? ' (Schnellstart)' : ''}`;
 }
 const openMore = () => openMenu('Zuhause', [['refresh', 'Neu laden', () => location.reload()], ...(me && me.is_admin ? [['account-child-outline', 'Benutzer-Zugriff', () => location.hash = '#/access']] : []), ...(Object.keys(prefs).length ? [['restore', 'Eigene Ansicht zurücksetzen', resetPrefs]] : []), ['logout', 'Abmelden', () => { localStorage.removeItem(LS); location.reload(); }], ['help-circle', diagText(), () => {}, 'diag']]);
 
@@ -1231,7 +1233,7 @@ function render() {
   if (((kind === 'energy' || kind === 'charge') && !tabAllowed(kind)) || (kind === 'access' && !(me && me.is_admin))) { location.hash = '#/'; return; }
   if (kind === 'access') accessPage(); else if (kind === 'room') roomPage(id); else if (kind === 'cat') catPage(id); else if (kind === 'energy') energyPage(); else if (kind === 'charge') chargePage(); else if (kind === 'rooms') roomsPage(); else homePage();
   document.body.classList.toggle('is-editing', editing);
-  scroller.scrollTop = 0; rendered = true; schedule();
+  scroller.scrollTop = 0; rendered = true; mark('render'); schedule();
 }
 window.addEventListener('hashchange', render);
 
