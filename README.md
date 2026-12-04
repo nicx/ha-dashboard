@@ -32,6 +32,7 @@ Die App besteht nur aus statischen Dateien, die Home Assistant selbst unter `/lo
 - Langes Drücken auf eine Kachel öffnet das Kontextmenü: Favorit, Details, auf der Startseite ausblenden, doppelte Höhe, zu Kategorie hinzufügen
 - „Ansicht bearbeiten“: Kacheln per Ziehen anordnen, Räume und eigene Kategorien in der Reihenfolge ändern, Geräte und Szenen ausblenden
 - Eigene Kategorien auf der Startseite, z. B. „Abends“ oder „Garten“
+- Eigenes Hintergrundbild: „…“ → „Hintergrundbild“ → Foto wählen (wird verkleinert in den Benutzerdaten von HA gespeichert)
 
 **Benutzer-Zugriff (z. B. für Kinder)**
 - Admins legen im „…“-Menü unter „Benutzer-Zugriff“ pro Benutzer fest, welche Räume, Geräte, Szenen und Reiter sichtbar sind

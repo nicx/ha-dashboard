@@ -65,7 +65,7 @@ function banner(show) {
 }
 async function loadStates() {
   const list = await send({ type: 'get_states' });
-  states = {}; list.forEach(s => states[s.entity_id] = s); firstLoadDone(); schedule(); loadPrefs();
+  states = {}; list.forEach(s => states[s.entity_id] = s); firstLoadDone(); schedule(); loadPrefs(); loadBg();
   if (rendered) loadAccess().then(ch => { if (ch && !editing) renderKeep(); });
 }
 async function connect() {
@@ -232,6 +232,65 @@ async function loadPrefs() {
     } else if (!next && Object.keys(prefs).length) savePrefs(); // lokale Einstellungen erstmals auf den Server
   } catch (e) { console.error(e); }
 }
+/* ---------- Eigenes Hintergrundbild pro Benutzer ---------- */
+// Liegt verkleinert als JPEG in den HA-Benutzerdaten (eigener Schlüssel): nur für den Benutzer lesbar, beim
+// Ersetzen bleibt nichts liegen, Admin-Rechte sind nicht nötig. Zwischenspeicher im Gerät für den Start.
+const BG_KEY = 'apple_home_bg', BG_LS = 'ahome_bg';
+function applyBg() {
+  let b = null;
+  try { b = JSON.parse(localStorage.getItem(BG_LS)); } catch (e) { /* kein eigenes Bild */ }
+  const own = b && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(b.img);
+  const bg = document.getElementById('bg');
+  // leicht abgedunkelt (oben stärker), damit Schrift und Knöpfe auf jedem Foto lesbar bleiben
+  bg.style.background = own ? `linear-gradient(180deg,rgba(0,0,0,.45),rgba(0,0,0,.22) 200px,rgba(0,0,0,.28)),url("${b.img}") center/cover no-repeat` : '';
+  document.documentElement.style.backgroundColor = own && /^#[0-9a-f]{6}$/.test(b.top) ? b.top : '';
+}
+function storeBg(value) {
+  if (value) localStorage.setItem(BG_LS, JSON.stringify(value)); else localStorage.removeItem(BG_LS);
+  applyBg();
+}
+async function saveBg(value) {
+  if (!window.__DEMO) await send({ type: 'frontend/set_user_data', key: BG_KEY, value });
+  storeBg(value);
+}
+async function loadBg() {
+  if (window.__DEMO) return;
+  try { const r = await send({ type: 'frontend/get_user_data', key: BG_KEY }); storeBg(r && r.value && r.value.img ? r.value : null); }
+  catch (e) { console.error(e); }
+}
+async function shrinkImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    const c = document.createElement('canvas'), ctx = c.getContext('2d');
+    for (const [max, q] of [[1920, .82], [1600, .75], [1280, .7]]) {
+      const f = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      c.width = Math.round(img.naturalWidth * f); c.height = Math.round(img.naturalHeight * f);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      const data = c.toDataURL('image/jpeg', q);
+      if (data.length < 900000 || max === 1280) {
+        // Farbe der Oberkante (abgedunkelt wie der Verlauf) für den Streifen an der Statusleiste
+        const one = document.createElement('canvas'); one.width = one.height = 1;
+        const o = one.getContext('2d'); o.drawImage(c, 0, 0, c.width, Math.max(1, c.height * .08), 0, 0, 1, 1);
+        const top = '#' + [...o.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => Math.round(v * .55).toString(16).padStart(2, '0')).join('');
+        return { img: data, top };
+      }
+    }
+  } finally { URL.revokeObjectURL(url); }
+}
+function pickBg() {
+  const inp = el('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.style.display = 'none';
+  inp.onchange = async () => {
+    const file = inp.files[0]; inp.remove(); if (!file) return;
+    try { await saveBg(await shrinkImage(file)); }
+    catch (e) { console.error(e); alert('Das Bild konnte nicht gespeichert werden.'); }
+  };
+  document.body.appendChild(inp); inp.click();
+}
+const openBgMenu = () => openMenu('Hintergrundbild', [['image-outline', 'Foto wählen', pickBg],
+  ...(localStorage.getItem(BG_LS) ? [['restore', 'Standard-Hintergrund', () => saveBg(null).catch(console.error)]] : [])]);
+applyBg();
+
 const byId = id => { const f = layout.favorites.find(x => x.id === id); if (f) return f; const r = layout.rooms.find(r => r.items.some(i => i.id === id)); return r && r.items.find(i => i.id === id); };
 const favIds = () => prefs.fav || layout.favorites.map(f => f.id);
 const favItems = () => favIds().map(byId).filter(Boolean);
@@ -1047,7 +1106,7 @@ function placeAtAnchor(box, anchor) {
   Object.assign(box.style, { left: left + 'px', top: top + 'px', right: 'auto', width: w + 'px', transformOrigin: `${origin} ${cx - left < w / 2 ? 'left' : 'right'}` });
 }
 const openRooms = () => openMenu('Räume', [['home', 'Zuhause', () => location.hash = '#/'], ...layout.rooms.map(r => [r.icon, r.name, () => location.hash = '#/room/' + r.id])]);
-const openMore = () => openMenu('Zuhause', [['refresh', 'Neu laden', () => location.reload()], ...(me && me.is_admin ? [['account-child-outline', 'Benutzer-Zugriff', () => location.hash = '#/access']] : []), ...(Object.keys(prefs).length ? [['restore', 'Eigene Ansicht zurücksetzen', resetPrefs]] : []), ['logout', 'Abmelden', () => { localStorage.removeItem(LS); location.reload(); }]]);
+const openMore = () => openMenu('Zuhause', [['refresh', 'Neu laden', () => location.reload()], ['image-outline', 'Hintergrundbild', openBgMenu], ...(me && me.is_admin ? [['account-child-outline', 'Benutzer-Zugriff', () => location.hash = '#/access']] : []), ...(Object.keys(prefs).length ? [['restore', 'Eigene Ansicht zurücksetzen', resetPrefs]] : []), ['logout', 'Abmelden', () => { localStorage.removeItem(LS); localStorage.removeItem(BG_LS); location.reload(); }]]);
 
 /* ---------- Kachel-Menü (lange drücken) ---------- */
 function openTileMenu(it, anchor) {
