@@ -1,6 +1,4 @@
 {
- "ha_url": "http://localhost:8123",
- "token_file": "~/.ha_token",
  "www_dir": "~/Library/HomeAssistant/config/www/apple-home",
  "mdi_dir": "~/Library/HomeAssistant/venv/lib/python3.14/site-packages/hass_frontend/static/mdi",
  "title": "Zuhause",

@@ -8,3 +8,4 @@ app/version.json
 .history-private.bundle
 __pycache__/
 .DS_Store
+app/setup.json

@@ -64,10 +64,16 @@ function banner(show) {
   if (!b && !bannerTimer) bannerTimer = setTimeout(() => { bannerTimer = null; document.body.appendChild(el('div', 'banner', 'Keine Verbindung zu Home Assistant')); }, 4000);
 }
 async function loadStates() {
-  const list = await send({ type: 'get_states' });
-  states = {}; list.forEach(s => states[s.entity_id] = s); firstLoadDone(); schedule(); loadPrefs(); loadBg();
-  if (rendered) loadAccess().then(ch => { if (ch && !editing) renderKeep(); });
+  const [list, areas, devices, entities] = await Promise.all(['get_states', 'config/area_registry/list',
+    'config/device_registry/list', 'config/entity_registry/list_for_display'].map(type => send({ type })));
+  states = {}; list.forEach(s => states[s.entity_id] = s);
+  const changed = await updateLayout({ areas, devices, entities: entities.entities });
+  firstLoadDone(); schedule(); loadPrefs(); loadBg();
+  if (rendered) loadAccess().then(ch => { if ((ch || changed) && !editing) renderKeep(); });
 }
+/* Neue/geänderte Geräte, Räume oder Entitäten: kurz warten (HA meldet viele Änderungen am Stück), dann neu laden */
+let reloadTimer;
+const reloadSoon = () => { clearTimeout(reloadTimer); reloadTimer = setTimeout(() => loadStates().catch(console.error), 3000); };
 async function connect() {
   clearTimeout(retryTimer);
   let tok;
@@ -79,15 +85,18 @@ async function connect() {
     else if (m.type === 'auth_invalid') { localStorage.removeItem(LS); startLogin(); }
     else if (m.type === 'auth_ok') {
       pending.clear(); nextId = 1; banner(false);
-      send({ type: 'subscribe_events', event_type: 'state_changed' }).catch(() => {});
-      loadStates();
+      ['state_changed', 'entity_registry_updated', 'device_registry_updated', 'area_registry_updated']
+        .forEach(event_type => send({ type: 'subscribe_events', event_type }).catch(() => {}));
+      loadStates().catch(e => { console.error(e); sock.close(); });
       clearInterval(pingTimer);
       pingTimer = setInterval(() => { if (sock.readyState === 1) sock.send(JSON.stringify({ id: nextId++, type: 'ping' })); }, 25000);
     } else if (m.type === 'result') {
       const p = pending.get(m.id); if (p) { pending.delete(m.id); m.success ? p.res(m.result) : p.rej(m.error); }
     } else if (m.type === 'event') {
+      if (m.event.event_type !== 'state_changed') return reloadSoon();
       const d = m.event.data;
       if (d.new_state) states[d.entity_id] = d.new_state; else delete states[d.entity_id];
+      if (!d.old_state) reloadSoon();  // neue Entität (auch solche ohne Registry-Eintrag)
       schedule();
     }
   };
@@ -98,6 +107,99 @@ document.addEventListener('visibilitychange', () => { if (window.__DEMO) return;
   if (document.hidden) return;
   if (!ws || ws.readyState > 1) connect(); else if (ws.readyState === 1) loadStates().catch(() => ws.close());
 });
+
+/* ---------- Räume und Geräte aus Home Assistant ----------
+   setup = Hausspezifisches aus config.json (setup.json); reg = Bereichs-, Geräte- und Entitäts-Register */
+let setup, layoutSig = '';
+function makeLayout(setup, reg, states) {
+  const re = p => (p ? new RegExp(p) : null), test = (r, s) => !!r && r.test(s);
+  const noise = re(setup.noise), tempRe = re(setup.temp_re), humRe = re(setup.hum_re), switchRe = re(setup.switch_re), mediaRe = re(setup.media_re);
+  const include = new Set(setup.include || []), extra = setup.room_entities || {}, extraAll = new Set(Object.values(extra).flat());
+  const names = setup.names || {};
+  const attrs = e => states[e].attributes || {}, dom = e => e.split('.')[0], dc = e => attrs(e).device_class;
+  const name = e => names[e] || attrs(e).friendly_name || e;
+  const mdi = i => (i || '').replace(/^mdi:/, '');
+
+  const devArea = Object.fromEntries(reg.devices.map(d => [d.id, d.area_id]));
+  const byArea = {}, off = new Set();
+  // Kurzfassung des Entitäts-Registers: ei = ID, ai = Bereich, di = Gerät, ec = Kategorie, hb = ausgeblendet
+  // (deaktivierte Entitäten sind darin nicht enthalten)
+  reg.entities.forEach(e => {
+    if (e.hb) off.add(e.ei);
+    if (e.hb || e.ec !== undefined || !states[e.ei]) return;
+    const a = e.ai || devArea[e.di];
+    if (a) (byArea[a] = byArea[a] || []).push(e.ei);
+  });
+  // Entitäten ohne Registry-Eintrag (z. B. Docker-Schalter, kein Bereich möglich) laut config einem Raum zuordnen
+  Object.entries(extra).forEach(([a, ents]) => {
+    const l = byArea[a] = byArea[a] || [];
+    ents.forEach(e => { if (states[e] && !l.includes(e)) l.push(e); });
+  });
+  const pick = (area, domain, pred = () => true) => (byArea[area] || []).filter(e => dom(e) === domain && !test(noise, e) && pred(e)).sort();
+
+  // Reihenfolge: erst die Räume aus der config, danach alle weiteren Bereiche wie in Home Assistant
+  const cfg = setup.rooms || {}, skip = new Set(setup.exclude_rooms || []), areas = Object.fromEntries(reg.areas.map(a => [a.area_id, a]));
+  const order = [...Object.keys(cfg), ...reg.areas.map(a => a.area_id).filter(id => !cfg[id])];
+  const SN = { temperature: 'Temperatur', humidity: 'Luftfeuchtigkeit', carbon_dioxide: 'CO₂' };
+  const rooms = [];
+  order.forEach(area => {
+    if (skip.has(area) || !byArea[area]) return;
+    const [icon, rname] = cfg[area] || [mdi((areas[area] || {}).icon) || 'floor-plan', (areas[area] || {}).name || area];
+    const item = (e, t, more) => ({ id: e, t, name: name(e), ...more });
+    const lights = pick(area, 'light');
+    const items = [
+      ...lights.map(e => item(e, 'light', { dim: (attrs(e).supported_color_modes || []).some(m => m !== 'onoff') })),
+      ...pick(area, 'switch', e => (test(switchRe, e) || include.has(e) || extraAll.has(e))
+        && !lights.some(l => l.split('.')[1].startsWith(e.split('.')[1]))).map(e => item(e, 'switch')),
+      ...pick(area, 'cover').map(e => item(e, 'cover', {
+        kind: dc(e) === 'garage' ? 'garage' : e.includes('markise') || dc(e) === 'awning' ? 'awning' : 'shutter',
+        pos: !!((attrs(e).supported_features || 0) & 4) })),
+      ...pick(area, 'climate').map(e => item(e, 'climate')),
+      ...pick(area, 'lock').map(e => item(e, 'lock')),
+      ...pick(area, 'media_player', e => test(mediaRe, e)).map(e => item(e, 'media')),
+      ...pick(area, 'lawn_mower').map(e => item(e, 'mower')),
+      ...pick(area, 'binary_sensor', e => ['window', 'door', 'opening', 'garage_door'].includes(dc(e))).map(e => item(e, 'contact', { kind: dc(e) })),
+    ];
+    const temps = pick(area, 'sensor', e => dc(e) === 'temperature' && test(tempRe, e));
+    const hums = pick(area, 'sensor', e => dc(e) === 'humidity' && test(humRe, e));
+    const co2 = pick(area, 'sensor', e => dc(e) === 'carbon_dioxide');
+    [...temps, ...hums, ...co2].forEach(e => items.push({ id: e, t: 'sensor', name: SN[dc(e)] || name(e) }));
+    if (items.length) rooms.push({ id: area, name: rname, icon, temp: temps[0] || null, hum: hums[0] || null, items });
+  });
+
+  const byId = {};
+  rooms.forEach(r => r.items.forEach(i => byId[i.id] = i));
+  // Szenen: nur echte Home-Assistant-Szenen (scene.*), keine Skripte
+  const scenes = Object.keys(states).filter(e => dom(e) === 'scene' && !off.has(e))
+    .sort((a, b) => name(a).localeCompare(name(b), 'de'))
+    .map(e => ({ name: name(e), icon: mdi(attrs(e).icon) || 'palette-outline', domain: 'scene', service: 'turn_on', entities: [e] }));
+  return {
+    title: setup.title || 'Zuhause', weather: setup.weather, outdoor: setup.outdoor, persons: setup.persons || [],
+    favorites: (setup.favorites || []).filter(f => byId[f]).map(f => ({ ...byId[f] })),
+    scenes, forecast: setup.forecast || {}, loadpoints: setup.loadpoints || [], rooms,
+  };
+}
+/* Icons, die nicht im mitgelieferten Satz sind (neue Räume/Szenen), aus dem HA-Frontend nachladen */
+let mdiParts;
+async function ensureIcons(names) {
+  const missing = [...new Set(names)].filter(n => n && !ICONS[n]);
+  if (!missing.length) return;
+  try {
+    const get = async f => (await fetch(`${ORIGIN}/static/mdi/${f}.json`)).json();
+    mdiParts = mdiParts || (await get('iconMetadata')).parts;
+    const files = new Set(missing.map(n => mdiParts.reduce((f, p) => (p.start === undefined || n >= p.start ? p.file : f), mdiParts[0].file)));
+    for (const f of files) { const set = await get(f); missing.forEach(n => { if (set[n]) ICONS[n] = set[n]; }); }
+  } catch (e) { console.error(e); }
+}
+async function updateLayout(reg) {
+  const next = makeLayout(setup, reg, states), sig = JSON.stringify(next);
+  if (sig === layoutSig) return false;
+  await ensureIcons([...next.rooms.map(r => r.icon), ...next.scenes.map(s => s.icon)]);
+  layoutSig = sig; fullLayout = next;
+  if (window.__DEMO) window.__DEMO.built = sig;  // zum Prüfen in der Demo
+  buildLayout();
+  return true;
+}
 
 /* ---------- Zustandshilfen ---------- */
 const st = id => (states[id] || {}).state;
@@ -1279,9 +1381,8 @@ window.addEventListener('hashchange', render);
 (async () => {
   app.innerHTML = '<div class="sub" style="margin-top:40vh;justify-content:center">Verbinde …</div>';
   try { await handleCallback(); } catch (e) { console.error(e); localStorage.removeItem(LS); history.replaceState(null, '', location.pathname); }
-  fullLayout = await (await fetch('layout.json?' + Date.now())).json();
-  buildLayout();
-  if (window.__DEMO) { states = window.__DEMO.states; firstLoadDone(); } else connect();
+  setup = await (await fetch('setup.json?' + Date.now())).json();
+  if (window.__DEMO) { states = window.__DEMO.states; await updateLayout(window.__DEMO.registry); firstLoadDone(); } else connect();
   await firstLoad;
   await loadAccess();
   render();
